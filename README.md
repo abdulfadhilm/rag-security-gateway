@@ -66,7 +66,7 @@ python -m venv .venv
 Activate it:
 
 ```powershell
-.venv\Scripts\Activate.ps1
+.\.venv\Scripts\Activate.ps1
 ```
 
 Install the dependencies:
