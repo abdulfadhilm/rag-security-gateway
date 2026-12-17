@@ -1,33 +1,40 @@
 # API reference
 
-Base URL:
+Base URL: `http://127.0.0.1:8000`
 
-`http://127.0.0.1:8000`
-
-Interactive documentation:
-
-`/docs`
+Interactive documentation: `http://127.0.0.1:8000/docs`
 
 ## Authentication
 
-All endpoints except `GET /health` require the demo identity header:
+All endpoints except `GET /health` require the `X-Demo-Principal` header.
 
-`X-Demo-Principal`
-
-Supported seeded identities:
+Available local identities:
 
 - `alpha_owner`
 - `alpha_reader`
 - `beta_owner`
 - `beta_reader`
 
-These identifiers are for local testing only.
+These are test identities, not production credentials.
+
+## Endpoints
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/health` | Service health |
+| POST | `/documents` | Create a document |
+| GET | `/documents` | List visible documents |
+| GET | `/retrieve` | Search authorized chunks |
+| POST | `/documents/{document_id}/permissions` | Grant document access |
+| DELETE | `/documents/{document_id}/permissions/{principal_id}` | Revoke document access |
+| DELETE | `/documents/{document_id}` | Delete a document |
+| GET | `/audit` | List tenant audit events |
 
 ## GET /health
 
-Returns the service health status.
+Returns the service status.
 
-Example response:
+Example:
 
 ```json
 {
@@ -38,11 +45,9 @@ Example response:
 
 ## POST /documents
 
-Creates a document.
+Creates a document for the authenticated demo principal.
 
-Header: `X-Demo-Principal`
-
-Request body:
+Example request:
 
 ```json
 {
@@ -52,53 +57,42 @@ Request body:
 }
 ```
 
-Constraints:
+Limits:
+
 - Title: 1 to 120 characters.
 - Content: 1 to 100000 characters.
 - Source: optional, maximum 250 characters.
 
-Returns HTTP 201 on successful creation.
+Returns HTTP 201 when the request creates a document.
 
-Suspicious documents may be stored with quarantined status and are not indexed for retrieval.
-
-Supported email and phone patterns are redacted before storage.
+Matching suspicious-content rules may place a document in quarantine. Quarantined documents are not indexed for retrieval. Supported email and phone patterns are redacted before storage.
 
 ## GET /documents
 
-Lists documents visible to the authenticated demo principal.
+Lists documents visible to the caller. Document bodies are not included.
 
-Query parameters:
-
-| Parameter | Default | Limits |
-|---|---:|---|
-| `limit` | 50 | 1–100 |
-
-Document content is not returned in the listing.
+| Parameter | Default | Range |
+|---|---:|---:|
+| `limit` | 50 | 1 to 100 |
 
 ## GET /retrieve
 
-Searches authorized document chunks using SQLite FTS5 lexical search.
+Searches authorized document chunks using SQLite FTS5.
 
-Query parameters:
-
-| Parameter | Required | Default | Limits |
+| Parameter | Required | Default | Range |
 |---|---|---:|---|
-| `query` | Yes | — | 1–500 characters |
-| `limit` | No | 5 | 1–10 |
+| `query` | Yes | - | 1 to 500 characters |
+| `limit` | No | 5 | 1 to 10 |
 
-Authorization checks include tenant scope, document status, ownership or explicit permission.
+Results are restricted by tenant, document status, ownership or explicit permission. Document and chunk integrity checks run before results are returned.
 
-Document and chunk integrity are checked before results are returned.
-
-The response includes the authorized results and a bounded context representation.
-
-This endpoint does not perform vector or semantic search.
+The response includes matching results and bounded context. This is lexical search, not vector or semantic search.
 
 ## POST /documents/{document_id}/permissions
 
-Grants a registered principal access to a document.
+Grants access to a registered principal in the same tenant.
 
-Request body:
+Example body:
 
 ```json
 {
@@ -106,54 +100,40 @@ Request body:
 }
 ```
 
-Only the document owner can grant access. The target must belong to the same tenant.
+Only the document owner can grant access.
 
 ## DELETE /documents/{document_id}/permissions/{principal_id}
 
-Revokes a principal's permission to access a document.
-
-Only the document owner can revoke access.
+Revokes a principal's access. Only the document owner can perform this operation.
 
 ## DELETE /documents/{document_id}
 
-Deletes a document.
+Deletes a document. Only the owner can perform this operation.
 
-Only the document owner can perform this operation.
-
-The deletion removes:
-- The document record.
-- Associated chunks.
-- FTS5 index entries.
-- Associated permission records.
-
-The deletion audit event is retained.
+Deletion removes the document, chunks, FTS5 entries and associated permissions. The deletion audit event is retained.
 
 ## GET /audit
 
-Lists audit events scoped to the caller's tenant.
+Returns audit events for the caller's tenant.
 
-Query parameters:
-
-| Parameter | Default | Limits |
-|---|---:|---|
-| `limit` | 100 | 1–200 |
+| Parameter | Default | Range |
+|---|---:|---:|
+| `limit` | 100 | 1 to 200 |
 
 Audit responses contain event metadata and reason codes, not raw document bodies or full search queries.
 
-## Error behaviour
+## Common HTTP status codes
 
-| HTTP status | Meaning |
+| Status | Meaning |
 |---|---|
-| 200 | Successful read or operation |
+| 200 | Successful operation |
 | 201 | Document created |
-| 400 | Service validation or authorization operation rejected |
+| 400 | Operation rejected |
 | 401 | Missing or unknown demo principal |
 | 422 | Request validation failed |
-| 500 | Unexpected server-side failure |
+| 500 | Unexpected server error |
 
-Exact response details depend on the endpoint and validation path.
-
-## Local example
+## PowerShell example
 
 ```powershell
 $headers = @{

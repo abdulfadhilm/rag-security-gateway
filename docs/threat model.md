@@ -1,96 +1,65 @@
 # Threat model
 
-## 1. Scope
+## Scope
 
-This threat model covers the document ingestion, storage, permission, retrieval, context construction, audit and deletion functions implemented by RAG Security Gateway.
+This document covers the security boundaries in document ingestion, storage, permissions, retrieval, context construction, audit and deletion.
 
-The system is a local engineering demonstration. The controls described here should not be interpreted as a production security certification.
+The application is a local engineering demonstration, not a production security platform.
 
-## 2. Assets
+## Assets
 
-- Tenant-owned documents.
-- Document chunks and search-index records.
+- Tenant documents and their chunks.
+- Search index records.
 - Principal and tenant associations.
 - Document permissions.
 - Retrieved content and constructed context.
-- Document integrity metadata.
-- Security audit events.
+- Integrity metadata.
+- Audit events.
 
-## 3. Trust boundaries
+## Trust boundaries
 
-### Client to API
+| Boundary | Assumption |
+|---|---|
+| Client to API | Requests and document content are untrusted |
+| API to identity store | Tenant identity must come from the registered principal |
+| Ingestion to storage | Content must be inspected before acceptance |
+| Retrieval to caller | Results must pass authorization and integrity checks |
+| Application to database | SQL values must be parameterized |
 
-Requests are untrusted. The API validates payloads and requires a registered demo principal header.
+## Threats and controls
 
-### API to identity store
-
-The supplied principal identifier is resolved against the database. Tenant identity is derived from the registered record.
-
-### Ingestion to storage
-
-Document content is untrusted. Validation, suspicious-pattern inspection and selected PII redaction occur before accepted content is stored and indexed.
-
-### Retrieval to caller
-
-Retrieved content is treated as untrusted data. Authorization and integrity checks are performed before results are returned.
-
-### Application to database
-
-SQL statements use parameterized values. Tenant and permission restrictions are applied in retrieval queries.
-
-## 4. Threats and mitigations
-
-| Threat | Implemented mitigation | Remaining limitation |
+| Threat | Implemented control | Limitation |
 |---|---|---|
-| Cross-tenant document access | Tenant-scoped retrieval and listing | Demo identity system is not production authentication |
-| Unauthorized reader access | Owner or explicit document permission required | No external identity provider |
-| Forged tenant identifier | Services resolve registered identity and tenant from SQLite | Application database itself remains trusted |
-| Malicious document instructions | Selected suspicious patterns trigger quarantine | Rule-based detection is incomplete |
-| PII stored in documents | Email and phone patterns are redacted before storage | Other PII types may remain |
-| FTS query manipulation | Query tokenization and parameterized SQL | Search is lexical, not semantic |
-| Document modification | SHA-256 comparison | A database attacker may modify both content and hash |
-| Chunk modification | Recomputed expected chunks and content comparison | Does not protect a fully compromised database |
-| FTS index mismatch | Indexed content compared with chunk content | Database-level compromise remains in scope |
-| Context confusion | Explicit untrusted-content boundaries and size limits | No LLM-level enforcement is implemented |
+| Cross-tenant access | Tenant-scoped queries | Demo identities are not production authentication |
+| Unauthorized document access | Owner and explicit permission checks | No external identity provider |
+| Forged tenant identity | Tenant is resolved from the principal record | The local database is trusted |
+| Suspicious document instructions | Selected patterns trigger quarantine | Rule-based detection is incomplete |
+| Email or phone exposure | Supported patterns are redacted before storage | Other PII types may remain |
+| Search query manipulation | Query processing and parameterized SQL | Search is lexical |
+| Document modification | SHA-256 verification | Content and hash share the same database |
+| Chunk or index modification | Stored chunks and index are checked against expected content | Does not protect a fully compromised database |
+| Context confusion | Untrusted-content delimiters and size limits | No LLM-level enforcement is implemented |
 | Unauthorized deletion | Owner-only deletion | No administrator recovery workflow |
-| Audit data leakage | Metadata-only audit records | Operational log retention is not implemented |
+| Audit data exposure | Metadata and reason codes instead of raw content | Metadata alone may not support full forensic analysis |
 
-## 5. Security events
+## Audit events
 
-The application records events for important operations, including:
+The application records events for document ingestion, PII detection, quarantine, permission changes, retrieval decisions, integrity violations and deletion.
 
-- Document ingestion.
-- PII detection and redaction.
-- Document quarantine.
-- Permission grants and revocations.
-- Allowed and denied retrieval.
-- Document and chunk integrity violations.
-- Document deletion.
+Audit records avoid raw document bodies, full search queries and detected PII values.
 
-Audit records use identifiers and reason codes rather than raw document bodies, complete queries or detected PII values.
+## Out of scope
 
-## 6. Out of scope
-
-The current project does not claim protection against:
+The current implementation does not protect against:
 
 - Every prompt-injection or document-poisoning technique.
-- Compromise of the host operating system or Python environment.
-- An attacker with unrestricted direct write access to the SQLite database.
+- Host or Python environment compromise.
+- An attacker with unrestricted database write access.
 - Production credential theft or identity-provider compromise.
 - Distributed denial of service.
-- Advanced malware or executable document payloads.
-- Model-specific prompt injection, because no LLM is connected.
-- Complete PII discovery across arbitrary document formats.
+- Every form of personal data in arbitrary document formats.
+- Model-specific attacks, because no LLM is connected.
 
-## 7. Future hardening
+## Future hardening
 
-Potential production extensions include:
-
-- Federated identity and authenticated service tokens.
-- External key management and signed integrity manifests.
-- Stronger document inspection and content provenance.
-- Structured security monitoring and retention controls.
-- Backup and recovery procedures.
-- Resource quotas and request throttling.
-- LLM-connected evaluation of retrieved-context attacks.
-- Independent security testing and deployment hardening.
+Possible extensions include production identity and access tokens, external key management, signed integrity records, stronger document inspection, monitoring and retention controls, backup and recovery, request throttling, LLM-connected security evaluation and independent security testing.

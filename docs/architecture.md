@@ -1,184 +1,109 @@
 # Architecture
 
-## 1. Purpose
+RAG Security Gateway is a FastAPI application backed by SQLite. It demonstrates document ingestion, access control, retrieval and deletion for multiple tenants.
 
-RAG Security Gateway provides a security-focused API for document ingestion, access control, retrieval and deletion.
+It does not include an LLM, embedding pipeline or vector database.
 
-It demonstrates security controls around the data lifecycle of a multi-tenant RAG document store. It does not implement an LLM or embedding pipeline.
+## Application flow
 
-## 2. System components
+```text
+HTTP request
+    |
+    v
+FastAPI
+    |
+    v
+Demo identity lookup
+    |
+    +--> Document ingestion
+    |       |
+    |       +--> Validation and normalization
+    |       +--> Suspicious-content inspection
+    |       +--> PII detection and redaction
+    |       +--> Chunking
+    |       +--> SQLite storage
+    |       +--> FTS5 indexing
+    |
+    +--> Permission management
+    |
+    +--> Retrieval
+    |       |
+    |       +--> Tenant and permission checks
+    |       +--> Integrity verification
+    |       +--> Audit event
+    |       +--> Bounded context
+    |
+    +--> Document listing and deletion
+```
 
-### API layer
+## Main modules
 
-`app/main.py` creates the FastAPI application and exposes the HTTP endpoints.
+| Module | Responsibility |
+|---|---|
+| `main.py` | FastAPI application and routes |
+| `identity.py` | Resolves registered demo principals |
+| `ingestion.py` | Validates and stores documents |
+| `injection.py` | Checks selected suspicious patterns |
+| `pii.py` | Detects and redacts supported PII |
+| `chunking.py` | Splits content into overlapping chunks |
+| `database.py` | SQLite connections and schema |
+| `retrieval.py` | FTS5 search and authorization |
+| `permissions.py` | Grants and revokes document access |
+| `integrity.py` | SHA-256 verification |
+| `context_builder.py` | Builds bounded untrusted context |
+| `catalog.py` | Lists documents and audit events |
+| `deletion.py` | Removes documents and related records |
+| `schemas.py` | Request and response models |
+| `config.py` | Application limits and settings |
 
-The API resolves a demo principal from the `X-Demo-Principal` header. Missing or unknown identities are rejected.
+## Ingestion
 
-### Identity
-
-`app/identity.py` resolves registered principals from SQLite.
-
-The database stores the principal identifier, tenant identifier and display name.
-
-### Ingestion
-
-`app/ingestion.py` coordinates document validation, normalization, inspection, PII redaction, chunking and persistence.
-
-The ingestion flow:
-
-1. Validate the principal and document fields.
-2. Normalize title and content using Unicode normalization.
-3. Validate document and source metadata limits.
-4. Inspect original content for configured suspicious patterns.
-5. Detect and redact supported PII patterns.
-6. Quarantine suspicious documents.
-7. Generate a document identifier, timestamp and SHA-256 hash.
-8. Persist the document and, when accepted, its chunks and FTS5 records.
-9. Record security-relevant audit events.
+1. Resolve the demo principal.
+2. Validate and normalize document fields.
+3. Inspect the original content for configured suspicious patterns.
+4. Detect and redact supported email and phone values.
+5. Quarantine matching suspicious documents.
+6. Split accepted content into overlapping chunks.
+7. Calculate the document SHA-256 hash.
+8. Store the document, chunks and FTS5 entries.
+9. Record relevant audit events.
 
 Quarantined documents are not indexed for retrieval.
 
-### Chunking
-
-`app/chunking.py` splits accepted content into overlapping chunks.
-
 The configured chunk size is 800 characters with 100 characters of overlap.
 
-### Search index
-
-SQLite FTS5 provides lexical full-text retrieval.
-
-`app/retrieval.py` converts user queries into a constrained FTS expression and executes parameterized SQL.
-
-This is not semantic or vector retrieval.
-
-### Permissions
-
-`app/permissions.py` implements owner-controlled permission grants and revocations.
-
-The service resolves the actor and target identities from the database and checks tenant boundaries.
-
-### Integrity
-
-`app/integrity.py` calculates and verifies SHA-256 hashes.
-
-Retrieval also compares stored chunk content and FTS-index content with the expected chunks derived from the stored document.
-
-### Context construction
-
-`app/context_builder.py` constructs a bounded context representation from authorized retrieval results.
-
-Retrieved content is explicitly delimited as untrusted content. The builder enforces configured chunk and character limits.
-
-No LLM consumes this context in the current implementation.
-
-### Catalog and audit
-
-`app/catalog.py` lists documents visible to the principal and tenant-scoped audit events.
-
-Audit records contain event metadata and reason codes, not raw document bodies or complete search queries.
-
-### Deletion
-
-`app/deletion.py` removes the document, its chunks, FTS5 records and associated permissions.
-
-The deletion audit event is retained.
-
-## 3. Data model
-
-### principals
-
-Stores the registered demo identities.
-
-Important fields:
-
-- `principal_id`
-- `tenant_id`
-- `display_name`
-
-### documents
-
-Stores the document record.
-
-Important fields:
-
-- `document_id`
-- `tenant_id`
-- `owner_id`
-- `title`
-- `content`
-- `source`
-- `content_hash`
-- `status`
-- `created_at`
-
-### chunks
-
-Stores chunk records associated with documents.
-
-Important fields:
-
-- `chunk_id`
-- `document_id`
-- `tenant_id`
-- `owner_id`
-- `chunk_index`
-- `content`
-
-### chunks_fts
-
-SQLite FTS5 virtual table used for lexical search.
-
-The chunk identifier, document identifier and tenant identifier are stored as unindexed metadata fields.
-
-### permissions
-
-Stores document-level permission grants.
-
-The document and principal pair is unique.
-
-### audit_events
-
-Stores security event metadata, including request ID, timestamp, principal, tenant, document, event, decision and reason code.
-
-## 4. Retrieval authorization flow
+## Retrieval
 
 1. Resolve the principal from the database.
-2. Derive the tenant identifier from the registered identity.
+2. Derive the tenant from the registered identity.
 3. Validate the query and result limit.
-4. Search the FTS5 index.
-5. Restrict results to the resolved tenant.
-6. Require document ownership or an explicit permission.
-7. Exclude non-active documents.
-8. Verify document hash integrity.
-9. Verify chunk and indexed-content consistency.
-10. Record an allow or deny audit event.
-11. Return authorized results and bounded context.
+4. Search the SQLite FTS5 index.
+5. Apply tenant, document status and permission checks.
+6. Verify document and chunk/index consistency.
+7. Record the retrieval decision.
+8. Return authorized results and bounded context.
 
-Authorization is enforced in the database query, not merely by filtering results after retrieval.
+Authorization is applied in the retrieval query. It is not based only on filtering results after search.
 
-## 5. Transaction boundaries
+## Data model
 
-Document persistence is performed inside a SQLite connection context manager.
+| Table | Purpose |
+|---|---|
+| `principals` | Demo identities and tenant associations |
+| `documents` | Document content and metadata |
+| `chunks` | Document chunks |
+| `chunks_fts` | SQLite FTS5 search index |
+| `permissions` | Document-level access grants |
+| `audit_events` | Security event metadata |
 
-The document, chunks, FTS5 records and related audit events are written within the same database transaction. A transaction failure prevents a partial ingestion from being committed.
+The FTS5 table stores searchable chunk content and unindexed identifiers used to associate results with their records.
 
-Foreign-key enforcement is enabled on database connections.
+## Storage and transactions
 
-## 6. Runtime configuration
+SQLite is the local persistence layer. Document, chunk, index and related audit writes use database transactions. Foreign-key enforcement is enabled on database connections.
 
-The database path can be overridden using:
+The default database path is `data/rag_security.db`. It can be changed with the `RAG_DATABASE_PATH` environment variable.
 
-`RAG_DATABASE_PATH`
+## Deployment scope
 
-The default database location is:
-
-`data/rag_security.db`
-
-Other limits, including document size, title length, query length, chunk size and retrieval limit, are defined in `app/config.py`.
-
-## 7. Deployment boundary
-
-The current system is a local, single-process engineering demonstration.
-
-It does not provide distributed storage, production identity federation, a secrets-management service, a vector database or a production LLM integration.
+The application is designed for local development and demonstration. It does not provide production identity federation, distributed storage, external key management, an LLM integration or deployment hardening.
