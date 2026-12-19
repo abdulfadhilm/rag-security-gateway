@@ -53,7 +53,7 @@ The API includes interactive documentation through Swagger UI.
 Clone the repository:
 
 ```bash
-git clone https://github.com/abdulfadhil/rag-security-gateway.git
+git clone https://github.com/abdulfadhilm/rag-security-gateway.git
 cd rag-security-gateway
 ```
 
